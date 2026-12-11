@@ -1,0 +1,17 @@
+{
+  "name": "Gestor Inteligente de Faturas",
+  "short_name": "Gestor Faturas",
+  "description": "Consolidação de faturas de cartão, OCR local e plano saudável de quitação.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f172a",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "https://cdn-icons-png.flaticon.com/512/6963/6963703.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

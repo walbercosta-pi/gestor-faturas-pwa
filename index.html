@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; worker-src 'self' blob: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; connect-src 'self' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://tessdata.projectnaptha.com; img-src 'self' data: blob: https://cdn-icons-png.flaticon.com; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'none';" />
+  <link rel="manifest" href="manifest.json" />
+  <title>Gestor Inteligente de Faturas</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" integrity="sha512-q+4liFwdPC/bNdhUpZx6aXDx/h77yEQtn4I1slHydcbZK34nLaR3cAeYSJshoxIOq3mjEf7xJE8YWIUHMn+oCQ==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" crossorigin="anonymous"></script>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --primary: #0f172a;
+      --accent: #2563eb;
+      --success: #16a34a;
+      --warning: #d97706;
+      --danger: #dc2626;
+      --border: #e2e8f0;
+      --text: #1e293b;
+      --muted: #64748b;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 14px; }
+    .container { max-width: 1020px; margin: 0 auto; }
+    header {
+      background: var(--primary); color: #fff; padding: 18px 20px; border-radius: 14px; margin-bottom: 16px;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+    }
+    header h1 { margin: 0 0 4px; font-size: 1.25rem; }
+    header p { margin: 0; font-size: 0.85rem; color: #cbd5e1; }
+    .header-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+    .tab-btn {
+      padding: 10px 16px; border-radius: 10px; border: 1px solid var(--border); background: #fff;
+      font-weight: 600; font-size: 0.9rem; cursor: pointer; color: var(--muted);
+    }
+    .tab-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 18px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    }
+    .card h2 { margin: 0 0 14px; font-size: 1.05rem; color: var(--primary); }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+    label { display: block; font-size: 0.82rem; font-weight: 600; color: var(--muted); margin-bottom: 5px; }
+    input[type="number"], input[type="text"], select {
+      width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.95rem;
+    }
+    .upload-box {
+      border: 2px dashed #93c5fd; background: #eff6ff; border-radius: 12px; padding: 22px; text-align: center; cursor: pointer; display: block;
+    }
+    .upload-box input { display: none; }
+    .btn {
+      background: var(--accent); color: #fff; border: none; padding: 10px 16px; border-radius: 8px;
+      font-weight: 600; cursor: pointer; font-size: 0.88rem; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .btn-install { background: #16a34a; display: none; }
+    .btn-outline { background: #fff; color: var(--primary); border: 1px solid var(--border); }
+    .btn-ghost-light { background: rgba(255,255,255,0.12); color: #fff; border: 1px solid rgba(255,255,255,0.25); }
+    .btn-danger { background: #fee2e2; color: #991b1b; border: none; padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+    .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .metric { background: #f1f5f9; padding: 12px; border-radius: 10px; }
+    .metric span { font-size: 0.78rem; color: var(--muted); display: block; }
+    .metric strong { font-size: 1.15rem; color: var(--primary); }
+    .alert { padding: 14px; border-radius: 10px; font-size: 0.9rem; margin-bottom: 16px; line-height: 1.45; }
+    .alert-ok { background: #dcfce7; color: #14532d; border: 1px solid #86efac; }
+    .alert-warn { background: #fef3c7; color: #78350f; border: 1px solid #fcd34d; }
+    .alert-crit { background: #fee2e2; color: #7f1d1d; border: 1px solid #fca5a5; }
+    .table-wrap { overflow-x: auto; max-height: 440px; overflow-y: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    th, td { padding: 9px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { background: #f8fafc; font-weight: 600; color: var(--muted); position: sticky; top: 0; z-index: 1; }
+    td input { padding: 6px 8px; font-size: 0.85rem; }
+    .badge { padding: 4px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; display: inline-block; }
+    .b-ok { background: #dcfce7; color: #166534; }
+    .b-warn { background: #fef3c7; color: #92400e; }
+    .b-crit { background: #fee2e2; color: #991b1b; }
+    .comp-box { border: 1px solid var(--border); border-radius: 10px; padding: 14px; background: #f8fafc; }
+    .comp-box h3 { margin: 0 0 10px; font-size: 0.98rem; color: var(--primary); }
+    .save-tag { font-size: 0.75rem; color: #86efac; display: block; margin-top: 3px; }
+    .priv-label { font-size: 0.8rem; color: #e2e8f0; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; margin: 0; }
+    .hidden { display: none; }
+    .hint-text { font-size: 0.82rem; color: #64748b; }
+    .status-text { margin-top: 10px; font-size: 0.85rem; color: #2563eb; font-weight: 500; }
+    .actions-row { margin-top: 16px; display: flex; gap: 10px; flex-wrap: wrap; }
+    .sub-desc { font-size: 0.86rem; color: var(--muted); margin-top: -6px; margin-bottom: 14px; }
+    .sim-result { margin-top: 12px; font-size: 0.9rem; line-height: 1.6; }
+    .txt-danger { color: var(--danger); }
+    .txt-success { color: var(--success); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>💳 Gestor Inteligente de Faturas</h1>
+        <p>Strict CSP + SRI + Anti-XSS • Offline PC & Android</p>
+        <span id="statusSave" class="save-tag">✓ Salvamento local ativo</span>
+      </div>
+      <div class="header-actions">
+        <label class="priv-label" title="Não salva dados no navegador (ideal para PC compartilhado)">
+          <input type="checkbox" id="modoPrivado" /> Modo Privado
+        </label>
+        <button id="btnInstalar" class="btn btn-install">📲 Instalar App</button>
+        <button id="btnLimpar" class="btn btn-ghost-light">🗑️ Limpar Dados</button>
+      </div>
+    </header>
+
+    <div class="tabs">
+      <button id="tabBtnFaturas" class="tab-btn active" data-target="abaFaturas">1. Consolidador & Plano Mensal</button>
+      <button id="tabBtnSimulador" class="tab-btn" data-target="abaSimulador">2. Simulador: Parcelamento vs. Consignado</button>
+    </div>
+
+    <!-- ABA 1: CONSOLIDADOR E PLANO MENSAL -->
+    <div id="abaFaturas" class="tab-content active">
+      <div class="card">
+        <h2>Orçamento & Proteção do Mínimo Existencial</h2>
+        <div class="grid-3">
+          <div>
+            <label for="renda">Renda Líquida Mensal (R$)</label>
+            <input type="number" id="renda" value="5000" min="0" max="10000000" step="100" />
+          </div>
+          <div>
+            <label for="essenciais">Despesas Essenciais Fixas (R$)</label>
+            <input type="number" id="essenciais" value="3200" min="0" max="10000000" step="100" />
+          </div>
+          <div>
+            <label for="reserva">Margem de Segurança (R$)</label>
+            <input type="number" id="reserva" value="300" min="0" max="10000000" step="50" />
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Upload das Faturas (PDF Nativo, PDF Escaneado ou Foto)</h2>
+        <label class="upload-box" for="fileInput">
+          <strong>📄 Toque aqui para selecionar faturas (PDF, JPG ou PNG — máx. 25 MB)</strong><br />
+          <span class="hint-text">Processamento 100% isolado no dispositivo, bloqueado contra envio externo por Strict CSP.</span>
+          <input type="file" id="fileInput" accept="application/pdf,image/png,image/jpeg" multiple />
+        </label>
+        <div id="statusLeitura" class="status-text"></div>
+      </div>
+
+      <div class="card hidden" id="resultadoCard">
+        <h2>Diagnóstico e Alocação Recomendada</h2>
+        <div class="metrics">
+          <div class="metric"><span>Capacidade Saudável</span><strong id="mCapacidade">R$ 0,00</strong></div>
+          <div class="metric"><span>Total das Faturas</span><strong id="mTotal">R$ 0,00</strong></div>
+          <div class="metric"><span>Soma dos Mínimos</span><strong id="mMinimos">R$ 0,00</strong></div>
+          <div class="metric"><span>Comprometimento</span><strong id="mComp">0%</strong></div>
+        </div>
+
+        <div id="alertaEstrategia" class="alert"></div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Instituição</th>
+                <th>Vencimento</th>
+                <th>Valor Total (R$)</th>
+                <th>Mínimo (R$)</th>
+                <th>Juros (% a.m.)</th>
+                <th>Pagar Agora (R$)</th>
+                <th>Saldo Restante</th>
+                <th>Estratégia</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="tabelaFaturas"></tbody>
+          </table>
+        </div>
+
+        <div class="actions-row">
+          <button id="btnAddCartao" class="btn">+ Adicionar Cartão</button>
+          <button id="btnExportarCSV" class="btn btn-outline">📥 Exportar CSV Seguro</button>
+          <button id="btnEnviarSimulador" class="btn btn-outline">🔄 Simular Saldo Restante</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ABA 2: SIMULADOR PARCELAMENTO VS CONSIGNADO -->
+    <div id="abaSimulador" class="tab-content">
+      <div class="card">
+        <h2>Comparativo: Parcelamento de Fatura vs. Crédito Consignado / Portabilidade</h2>
+        <p class="sub-desc">
+          Avalie se vale a pena parcelar o saldo restante direto no cartão ou quitá-lo à vista contratando uma linha de crédito mais barata.
+        </p>
+
+        <div class="grid-2" style="margin-bottom:16px;">
+          <div>
+            <label for="simSaldo">Saldo Devedor a Financiar (R$)</label>
+            <input type="number" id="simSaldo" value="3000" min="0" max="10000000" step="100" />
+          </div>
+          <div>
+            <label for="simPrazo">Prazo Desejado (Meses)</label>
+            <input type="number" id="simPrazo" value="12" min="1" max="120" step="1" />
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:16px;">
+          <div class="comp-box">
+            <h3>Opção A: Parcelamento da Fatura (Cartão)</h3>
+            <label for="taxaCartao">Taxa de Juros do Parcelamento (% a.m.)</label>
+            <input type="number" id="taxaCartao" value="9.9" min="0" max="50" step="0.1" />
+            <div class="sim-result">
+              Parcela Mensal: <strong id="resParcCartao">R$ 0,00</strong><br />
+              Total Pago ao Final: <strong id="resTotCartao">R$ 0,00</strong><br />
+              Total só de Juros: <strong id="resJurosCartao" class="txt-danger">R$ 0,00</strong>
+            </div>
+          </div>
+
+          <div class="comp-box">
+            <h3>Opção B: Consignado / Portabilidade</h3>
+            <label for="taxaConsig">Taxa de Juros da Linha Alternativa (% a.m.)</label>
+            <input type="number" id="taxaConsig" value="1.85" min="0" max="50" step="0.05" />
+            <div class="sim-result">
+              Parcela Mensal: <strong id="resParcConsig">R$ 0,00</strong><br />
+              Total Pago ao Final: <strong id="resTotConsig">R$ 0,00</strong><br />
+              Total só de Juros: <strong id="resJurosConsig" class="txt-success">R$ 0,00</strong>
+            </div>
+          </div>
+        </div>
+
+        <div id="vereditoSimulador" class="alert alert-ok"></div>
+      </div>
+
+      <div class="card">
+        <h2>Cronograma de Amortização Mês a Mês (Sistema Price)</h2>
+        <p class="sub-desc">
+          Evolução comparativa da redução do saldo devedor e dos juros embutidos em cada parcela mensal.
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Mês</th>
+                <th>Parcela Cartão</th>
+                <th>Juros Cartão</th>
+                <th>Saldo Cartão</th>
+                <th>Parcela Consig.</th>
+                <th>Juros Consig.</th>
+                <th>Saldo Consig.</th>
+                <th>Economia Acum.</th>
+              </tr>
+            </thead>
+            <tbody id="tabelaAmortizacao"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lógica isolada em arquivo externo (app.js) para cumprir Strict CSP sem 'unsafe-inline' -->
+  <script src="app.js"></script>
+</body>
+</html>
