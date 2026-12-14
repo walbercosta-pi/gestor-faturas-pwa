@@ -49,7 +49,7 @@
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
     label { display: block; font-size: 0.82rem; font-weight: 600; color: var(--muted); margin-bottom: 5px; }
     input[type="number"], input[type="text"], select {
-      width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.95rem;
+      width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.95rem; background: #fff;
     }
     .upload-box {
       border: 2px dashed #93c5fd; background: #eff6ff; border-radius: 12px; padding: 22px; text-align: center; cursor: pointer; display: block;
@@ -106,6 +106,7 @@
     .indiv-meta { font-size: 0.76rem; color: var(--muted); }
     .indiv-body { font-size: 0.86rem; line-height: 1.5; color: var(--text); }
     .indiv-footer { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--border); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; }
+    .selector-bar { background: #eff6ff; border: 1px solid #bfdbfe; padding: 12px; border-radius: 10px; margin-bottom: 16px; }
   </style>
 </head>
 <body>
@@ -193,11 +194,9 @@
         <div class="actions-row">
           <button id="btnAddCartao" class="btn">+ Adicionar Cartão Manual</button>
           <button id="btnExportarCSV" class="btn btn-outline">📥 Exportar CSV Seguro</button>
-          <button id="btnEnviarSimulador" class="btn btn-outline">🔄 Simular Saldo Total Restante</button>
         </div>
       </div>
 
-      <!-- NOVA SEÇÃO: TRATAMENTO INDIVIDUALIZADO POR FATURA -->
       <div class="card hidden" id="cardsIndividuaisSection">
         <h2>Plano de Ação Individualizado por Fatura (Ordem de Prioridade)</h2>
         <p class="sub-desc">
@@ -209,15 +208,45 @@
 
     <!-- ABA 2: SIMULADOR PARCELAMENTO VS CONSIGNADO -->
     <div id="abaSimulador" class="tab-content">
-      <div class="card">
-        <h2 id="tituloSimulador">Comparativo: Parcelamento de Fatura vs. Crédito Consignado / Portabilidade</h2>
+      <!-- QUADRO COMPARATIVO INDIVIDUAL DE TODAS AS FATURAS ANEXADAS -->
+      <div class="card hidden" id="cardComparativoIndividualSim">
+        <h2>Diagnóstico Individualizado no Simulador (Fatura por Fatura)</h2>
         <p class="sub-desc">
-          Avalie se vale a pena parcelar o saldo restante direto no cartão ou quitá-lo à vista contratando uma linha de crédito mais barata.
+          Comparação isolada de cada fatura anexada entre parcelar direto no cartão ou substituir por crédito consignado/portabilidade no prazo selecionado abaixo.
         </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Fatura / Arquivo</th>
+                <th>Saldo a Financiar</th>
+                <th>Parcela Cartão</th>
+                <th>Total Cartão</th>
+                <th>Parcela Consig.</th>
+                <th>Total Consig.</th>
+                <th>Economia Individual</th>
+                <th>Ação</th>
+              </tr>
+            </thead>
+            <tbody id="tabelaSimuladorIndividual"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 id="tituloSimulador">Detalhamento & Tabela Price por Fatura Selecionada</h2>
+        <p class="sub-desc">
+          Selecione qual fatura individual deseja detalhar mês a mês ou ajuste os parâmetros manualmente.
+        </p>
+
+        <div class="selector-bar hidden" id="boxSeletorFaturaSim">
+          <label for="selectFaturaSim">Selecione a Fatura Individual para Detalhamento:</label>
+          <select id="selectFaturaSim"></select>
+        </div>
 
         <div class="grid-2" style="margin-bottom:16px;">
           <div>
-            <label for="simSaldo">Saldo Devedor a Financiar (R$)</label>
+            <label for="simSaldo">Saldo Devedor da Fatura Selecionada (R$)</label>
             <input type="number" id="simSaldo" value="3000" min="0" max="10000000" step="100" />
           </div>
           <div>
@@ -256,7 +285,7 @@
       <div class="card">
         <h2>Cronograma de Amortização Mês a Mês (Sistema Price)</h2>
         <p class="sub-desc">
-          Evolução comparativa da redução do saldo devedor e dos juros embutidos em cada parcela mensal.
+          Evolução comparativa da redução do saldo devedor e dos juros embutidos em cada parcela mensal para a fatura selecionada.
         </p>
         <div class="table-wrap">
           <table>
