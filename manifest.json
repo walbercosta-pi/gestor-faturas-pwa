@@ -1,17 +1,28 @@
 {
+  "id": "/gestor-faturas-pwa/",
   "name": "Gestor Inteligente de Faturas",
   "short_name": "Gestor Faturas",
-  "description": "Consolidação de faturas de cartão, OCR local e plano saudável de quitação.",
-  "start_url": "./index.html",
+  "description": "Consolidador de faturas de cartão de crédito, planejamento financeiro com proteção do mínimo existencial e simulador de quitação.",
+  "start_url": "/gestor-faturas-pwa/",
+  "scope": "/gestor-faturas-pwa/",
   "display": "standalone",
-  "background_color": "#f8fafc",
-  "theme_color": "#0f172a",
   "orientation": "portrait-primary",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "lang": "pt-BR",
+  "categories": ["finance", "productivity"],
   "icons": [
     {
-      "src": "https://cdn-icons-png.flaticon.com/512/6963/6963703.png",
+      "src": "icon-512.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }
