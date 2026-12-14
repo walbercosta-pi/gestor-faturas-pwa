@@ -3,7 +3,7 @@
 pdfjsLib.GlobalWorkerOptions.workerSrc =
   "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 
-const STORAGE_KEY = "gestor_faturas_prod_v2";
+const STORAGE_KEY = "gestor_faturas_prod_v3";
 const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25 MB
 
 if ("serviceWorker" in navigator) {
@@ -12,7 +12,7 @@ if ("serviceWorker" in navigator) {
 
 let deferredPrompt = null;
 let faturas = [];
-let ultimoSaldoRestanteTotal = 0;
+let mapaAlocacaoAtual = new Map();
 
 function gerarIdUnico() {
   return `fat_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -142,11 +142,14 @@ function limparDadosLocais() {
   if (!confirm("Deseja apagar todas as faturas e restaurar os valores padrão?")) return;
   localStorage.removeItem(STORAGE_KEY);
   faturas = [];
+  mapaAlocacaoAtual.clear();
   document.getElementById("renda").value = 5000;
   document.getElementById("essenciais").value = 3200;
   document.getElementById("reserva").value = 300;
   document.getElementById("resultadoCard").classList.add("hidden");
   document.getElementById("cardsIndividuaisSection").classList.add("hidden");
+  document.getElementById("cardComparativoIndividualSim").classList.add("hidden");
+  document.getElementById("boxSeletorFaturaSim").classList.add("hidden");
   document.getElementById("statusLeitura").textContent = "";
   document.getElementById("statusSave").textContent = "✓ Dados limpos";
 }
@@ -158,7 +161,10 @@ function abrirAba(idAba) {
   });
   const alvo = document.getElementById(idAba);
   if (alvo) alvo.classList.add("active");
-  if (idAba === "abaSimulador") simularCredito();
+  if (idAba === "abaSimulador") {
+    atualizarSeletorSimulador();
+    simularCredito();
+  }
 }
 
 function identificarBanco(texto, nomeArquivo) {
@@ -212,7 +218,6 @@ async function extrairTextoArquivo(file, statusEl) {
   for (let i = 1; i <= maxPaginasTexto; i++) {
     const page = await pdf.getPage(i);
     const content = await page.getTextContent();
-    // Preserva quebras de linha aproximadas pela coordenada Y para não misturar colunas de valores
     let ultimaY = null;
     let linhaAtual = [];
     for (const item of content.items) {
@@ -249,7 +254,6 @@ function analisarTextoFatura(texto, nomeArquivo) {
   const instituicao = identificarBanco(texto, nomeArquivo);
   const linhas = texto.split(/\r?\n/);
 
-  // 1. Busca contextual linha a linha pelo Total da Fatura (ignorando linhas de Limite)
   let valorTotal = 0;
   const regexRotuloTotal =
     /(?:total\s+(?:da\s+|desta\s+)?fatura|valor\s+total\s+(?:da\s+fatura|a\s+pagar)|total\s+a\s+pagar|saldo\s+devedor\s+atual)/i;
@@ -273,7 +277,6 @@ function analisarTextoFatura(texto, nomeArquivo) {
     }
   }
 
-  // Fallback seguro: analisa apenas as primeiras 45 linhas (resumo da fatura), descartando linhas de limite
   if (valorTotal === 0) {
     const candidatosResumo = [];
     for (const linha of linhas.slice(0, 45)) {
@@ -289,7 +292,6 @@ function analisarTextoFatura(texto, nomeArquivo) {
     }
   }
 
-  // 2. Pagamento Mínimo (linha a linha)
   let valorMinimo = 0;
   for (let idx = 0; idx < linhas.length; idx++) {
     const linha = linhas[idx];
@@ -309,11 +311,9 @@ function analisarTextoFatura(texto, nomeArquivo) {
     valorMinimo = Number((valorTotal * 0.15).toFixed(2));
   }
 
-  // 3. Data de Vencimento
   const matchVenc = texto.match(/(?:vencimento|vence\s+em|data\s+de\s+vencimento)[^\d]{0,25}(\d{2}\/\d{2}\/\d{4})/i);
   const vencimento = matchVenc ? matchVenc[1] : "Não ident.";
 
-  // 4. Taxa de Juros do Rotativo (se constar no quadro de encargos da fatura)
   let jurosRotativo = 14.5;
   const matchJuros = texto.match(/(?:juros\s+do\s+rotativo|cr[eé]dito\s+rotativo)[^\d]{0,35}(\d{1,2}[,.]\d{1,2})\s*%/i);
   if (matchJuros) {
@@ -350,7 +350,6 @@ async function processarArquivos(event) {
       const faturaIsolada = analisarTextoFatura(texto, file.name);
       faturas.push(faturaIsolada);
       processados++;
-      // Atualiza a tela incrementalmente a cada fatura concluída
       document.getElementById("resultadoCard").classList.remove("hidden");
       document.getElementById("cardsIndividuaisSection").classList.remove("hidden");
       recalcular();
@@ -361,12 +360,13 @@ async function processarArquivos(event) {
 
   if (processados > 0) {
     status.textContent = `✓ ${processados} fatura(s) processada(s) e isolada(s) individualmente.`;
+    atualizarSeletorSimulador(faturas[0].id);
   }
   event.target.value = "";
 }
 
 function adicionarLinhaManual() {
-  faturas.push({
+  const nova = {
     id: gerarIdUnico(),
     arquivoOrigem: "Lançamento Manual",
     instituicao: "Novo Cartão",
@@ -374,7 +374,8 @@ function adicionarLinhaManual() {
     total: 1000,
     minimo: 150,
     juros: 14.5,
-  });
+  };
+  faturas.push(nova);
   document.getElementById("resultadoCard").classList.remove("hidden");
   document.getElementById("cardsIndividuaisSection").classList.remove("hidden");
   recalcular();
@@ -386,6 +387,8 @@ function removerLinhaPorId(id) {
   if (!faturas.length) {
     document.getElementById("resultadoCard").classList.add("hidden");
     document.getElementById("cardsIndividuaisSection").classList.add("hidden");
+    document.getElementById("cardComparativoIndividualSim").classList.add("hidden");
+    document.getElementById("boxSeletorFaturaSim").classList.add("hidden");
   } else {
     recalcular();
   }
@@ -417,12 +420,45 @@ function criarInputTabela(tipo, valor, largura, onChangeFn, step = null) {
   return inp;
 }
 
-function abrirSimuladorIndividual(fatura, saldoRestante) {
-  const valorSimular = saldoRestante > 0 ? saldoRestante : fatura.total;
+function obterSaldoRestanteFatura(fatura) {
+  const pagar = mapaAlocacaoAtual.get(fatura.id) || 0;
+  return Math.max(0, Number((fatura.total - pagar).toFixed(2)));
+}
+
+function abrirSimuladorIndividual(fatura) {
+  atualizarSeletorSimulador(fatura.id);
+  const restante = obterSaldoRestanteFatura(fatura);
+  const valorSimular = restante > 0 ? restante : fatura.total;
   document.getElementById("simSaldo").value = valorSimular.toFixed(2);
   document.getElementById("tituloSimulador").textContent =
-    `Simulador Individual: ${fatura.instituicao} (${fatura.arquivoOrigem})`;
+    `Detalhamento Individual: ${fatura.instituicao} (${fatura.arquivoOrigem})`;
   abrirAba("abaSimulador");
+}
+
+function atualizarSeletorSimulador(idSelecionado = null) {
+  const box = document.getElementById("boxSeletorFaturaSim");
+  const select = document.getElementById("selectFaturaSim");
+  if (!faturas.length) {
+    box.classList.add("hidden");
+    return;
+  }
+
+  box.classList.remove("hidden");
+  const valorAnterior = idSelecionado || select.value;
+  select.textContent = "";
+
+  faturas.forEach((f, index) => {
+    const restante = obterSaldoRestanteFatura(f);
+    const valBase = restante > 0 ? restante : f.total;
+    const opt = document.createElement("option");
+    opt.value = f.id;
+    opt.textContent = `${index + 1}. ${f.instituicao} (${f.arquivoOrigem}) — Valor: ${formatBRL(valBase)}`;
+    select.appendChild(opt);
+  });
+
+  if (valorAnterior && faturas.some((f) => f.id === valorAnterior)) {
+    select.value = valorAnterior;
+  }
 }
 
 function recalcular() {
@@ -443,16 +479,15 @@ function recalcular() {
   document.getElementById("mMinimos").textContent = formatBRL(totalMinimos);
   document.getElementById("mComp").textContent = `${comp}%`;
 
-  // Ranking Avalanche individual (maior juros primeiro; desempate pelo menor saldo para eliminar cartões rápido)
   const rankingIds = [...faturas]
     .sort((a, b) => b.juros - a.juros || a.total - b.total)
     .map((f) => f.id);
 
-  const mapaAlocacao = new Map();
+  mapaAlocacaoAtual.clear();
   const alerta = document.getElementById("alertaEstrategia");
 
   if (capacidade >= totalDivida) {
-    faturas.forEach((f) => mapaAlocacao.set(f.id, f.total));
+    faturas.forEach((f) => mapaAlocacaoAtual.set(f.id, f.total));
     setAlertaSeguro(
       alerta,
       "alert-ok",
@@ -467,7 +502,7 @@ function recalcular() {
       const faltante = Math.max(0, fat.total - base);
       const extra = Math.min(excedente, faltante);
       excedente -= extra;
-      mapaAlocacao.set(id, Number((base + extra).toFixed(2)));
+      mapaAlocacaoAtual.set(id, Number((base + extra).toFixed(2)));
     }
     setAlertaSeguro(
       alerta,
@@ -478,7 +513,7 @@ function recalcular() {
   } else {
     for (const f of faturas) {
       const peso = totalDivida > 0 ? f.total / totalDivida : 0;
-      mapaAlocacao.set(f.id, Number((peso * capacidade).toFixed(2)));
+      mapaAlocacaoAtual.set(f.id, Number((peso * capacidade).toFixed(2)));
     }
     setAlertaSeguro(
       alerta,
@@ -492,15 +527,12 @@ function recalcular() {
   const containerCards = document.getElementById("containerCardsIndividuais");
   tbody.textContent = "";
   containerCards.textContent = "";
-  ultimoSaldoRestanteTotal = 0;
 
   faturas.forEach((f) => {
-    const pagar = mapaAlocacao.get(f.id) || 0;
-    const restante = Math.max(0, Number((f.total - pagar).toFixed(2)));
+    const pagar = mapaAlocacaoAtual.get(f.id) || 0;
+    const restante = obterSaldoRestanteFatura(f);
     const ordemPrioridade = rankingIds.indexOf(f.id) + 1;
-    ultimoSaldoRestanteTotal += restante;
 
-    // 1. Linha na Tabela Consolidada
     const tr = document.createElement("tr");
 
     const tdInst = document.createElement("td");
@@ -565,7 +597,7 @@ function recalcular() {
     tr.append(tdInst, tdVenc, tdTot, tdMin, tdJur, tdPagar, tdRest, tdStatus, tdDel);
     tbody.appendChild(tr);
 
-    // 2. Card Individualizado para Tratamento Específico da Fatura
+    // Card Individualizado
     const card = document.createElement("div");
     let classePrio = "prio-ok";
     let recomendacaoTexto = "";
@@ -614,21 +646,14 @@ function recalcular() {
     const btnSimIndiv = document.createElement("button");
     btnSimIndiv.className = "btn btn-outline btn-sm";
     btnSimIndiv.textContent = "🔄 Simular este Cartão";
-    btnSimIndiv.addEventListener("click", () => abrirSimuladorIndividual(f, restante));
+    btnSimIndiv.addEventListener("click", () => abrirSimuladorIndividual(f));
 
     footerDiv.append(resumoValores, btnSimIndiv);
     card.append(headerDiv, bodyDiv, footerDiv);
     containerCards.appendChild(card);
   });
-}
 
-function enviarSaldoParaSimulador() {
-  if (ultimoSaldoRestanteTotal > 0) {
-    document.getElementById("simSaldo").value = ultimoSaldoRestanteTotal.toFixed(2);
-  }
-  document.getElementById("tituloSimulador").textContent =
-    "Comparativo Consolidado: Saldo Total Restante vs. Crédito Consignado";
-  abrirAba("abaSimulador");
+  atualizarSeletorSimulador();
 }
 
 function calcularPrice(valor, taxaPercent, meses) {
@@ -637,12 +662,80 @@ function calcularPrice(valor, taxaPercent, meses) {
   return (valor * (i * Math.pow(1 + i, meses))) / (Math.pow(1 + i, meses) - 1);
 }
 
+function renderizarTabelaComparativaIndividualSim(prazo, tCartao, tConsig) {
+  const cardComp = document.getElementById("cardComparativoIndividualSim");
+  const tbodyComp = document.getElementById("tabelaSimuladorIndividual");
+
+  if (!faturas.length) {
+    cardComp.classList.add("hidden");
+    return;
+  }
+
+  cardComp.classList.remove("hidden");
+  tbodyComp.textContent = "";
+
+  faturas.forEach((f) => {
+    const restante = obterSaldoRestanteFatura(f);
+    const valFinanciar = restante > 0 ? restante : f.total;
+
+    const pCartao = calcularPrice(valFinanciar, tCartao, prazo);
+    const totCartao = pCartao * prazo;
+    const pConsig = calcularPrice(valFinanciar, tConsig, prazo);
+    const totConsig = pConsig * prazo;
+    const econ = totCartao - totConsig;
+
+    const tr = document.createElement("tr");
+
+    const tdNome = document.createElement("td");
+    const st = document.createElement("strong");
+    st.textContent = f.instituicao;
+    const sub = document.createElement("span");
+    sub.className = "file-ref";
+    sub.textContent = f.arquivoOrigem;
+    tdNome.append(st, sub);
+
+    const tdSaldo = document.createElement("td");
+    tdSaldo.textContent = formatBRL(valFinanciar);
+
+    const tdPCartao = document.createElement("td");
+    tdPCartao.textContent = `${prazo}x ${formatBRL(pCartao)}`;
+
+    const tdTCartao = document.createElement("td");
+    tdTCartao.className = "txt-danger";
+    tdTCartao.textContent = formatBRL(totCartao);
+
+    const tdPConsig = document.createElement("td");
+    tdPConsig.textContent = `${prazo}x ${formatBRL(pConsig)}`;
+
+    const tdTConsig = document.createElement("td");
+    tdTConsig.className = "txt-success";
+    tdTConsig.textContent = formatBRL(totConsig);
+
+    const tdEcon = document.createElement("td");
+    const stEcon = document.createElement("strong");
+    stEcon.textContent = formatBRL(econ);
+    tdEcon.appendChild(stEcon);
+
+    const tdBtn = document.createElement("td");
+    const btn = document.createElement("button");
+    btn.className = "btn btn-outline btn-sm";
+    btn.textContent = "Detalhar";
+    btn.addEventListener("click", () => abrirSimuladorIndividual(f));
+    tdBtn.appendChild(btn);
+
+    tr.append(tdNome, tdSaldo, tdPCartao, tdTCartao, tdPConsig, tdTConsig, tdEcon, tdBtn);
+    tbodyComp.appendChild(tr);
+  });
+}
+
 function simularCredito() {
   salvarLocal();
   const saldo = sanitizarNumero(document.getElementById("simSaldo").value);
   const prazo = Math.round(sanitizarNumero(document.getElementById("simPrazo").value, 1, 120));
   const tCartao = sanitizarNumero(document.getElementById("taxaCartao").value, 0, 50);
   const tConsig = sanitizarNumero(document.getElementById("taxaConsig").value, 0, 50);
+
+  renderizarTabelaComparativaIndividualSim(prazo, tCartao, tConsig);
 
   const pCartao = calcularPrice(saldo, tCartao, prazo);
   const totCartao = pCartao * prazo;
@@ -667,7 +760,7 @@ function simularCredito() {
       veredito,
       "alert-ok",
       "Troca Altamente Vantajosa:",
-      `Quitar a fatura à vista usando a linha alternativa gera uma economia líquida de ${formatBRL(economia)} em juros e reduz sua parcela mensal em ${formatBRL(pCartao - pConsig)}.`
+      `Quitar esta fatura à vista usando a linha alternativa gera uma economia líquida de ${formatBRL(economia)} em juros e reduz sua parcela mensal em ${formatBRL(pCartao - pConsig)}.`
     );
   } else {
     setAlertaSeguro(
@@ -786,7 +879,11 @@ window.addEventListener("DOMContentLoaded", () => {
   document.getElementById("fileInput").addEventListener("change", processarArquivos);
   document.getElementById("btnAddCartao").addEventListener("click", adicionarLinhaManual);
   document.getElementById("btnExportarCSV").addEventListener("click", exportarCSV);
-  document.getElementById("btnEnviarSimulador").addEventListener("click", enviarSaldoParaSimulador);
+
+  document.getElementById("selectFaturaSim").addEventListener("change", (e) => {
+    const escolhida = faturas.find((f) => f.id === e.target.value);
+    if (escolhida) abrirSimuladorIndividual(escolhida);
+  });
 
   ["simSaldo", "simPrazo", "taxaCartao", "taxaConsig"].forEach((id) => {
     document.getElementById(id).addEventListener("input", simularCredito);
