@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "io.github.walbercosta_pi.twa",
+        "sha256_cert_fingerprints": ["89:94:DC:CC:79:A3:96:49:D0:03:55:B1:09:51:5D:27:AA:93:10:10:77:72:7B:DF:0E:DC:78:D8:0D:4A:3A:84"]
+      }
+    }]
