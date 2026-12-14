@@ -9,7 +9,7 @@ if (typeof pdfjsLib !== "undefined") {
     "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 }
 
-const STORAGE_KEY = "gestor_faturas_prod_v8";
+const STORAGE_KEY = "gestor_faturas_prod_v9";
 const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25 MB
 
 if ("serviceWorker" in navigator) {
@@ -224,15 +224,27 @@ async function obterWorkerOCR(statusEl, rotulo) {
     throw new Error("Módulo OCR indisponível sem internet.");
   }
   if (!workerOCRCompartilhado) {
-    statusEl.textContent = "Carregando motor OCR (apenas na 1ª leitura)...";
-    workerOCRCompartilhado = await Tesseract.createWorker("por", 1, {
+    statusEl.textContent = "Iniciando motor OCR (aguarde até 15s)...";
+    const promessaWorker = Tesseract.createWorker("por", 1, {
+      workerPath: "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/worker.min.js",
+      corePath: "https://cdn.jsdelivr.net/npm/tesseract.js-core@5/tesseract-core.wasm.js",
+      langPath: "https://tessdata.projectnaptha.com/4.0.0",
       logger: (m) => {
         if (m.status === "recognizing text" && typeof m.progress === "number") {
           const pct = Math.round(m.progress * 100);
-          statusEl.textContent = `OCR rápido em "${sanitizarTexto(rotulo, 24)}": ${pct}%...`;
+          statusEl.textContent = `OCR em "${sanitizarTexto(rotulo, 24)}": ${pct}%...`;
         }
       },
     });
+
+    const timeout = new Promise((_, reject) =>
+      setTimeout(
+        () => reject(new Error("Tempo limite excedido ao carregar OCR. Verifique a conexão ou lance manualmente.")),
+        15000
+      )
+    );
+
+    workerOCRCompartilhado = await Promise.race([promessaWorker, timeout]);
   }
   return workerOCRCompartilhado;
 }
@@ -255,7 +267,7 @@ async function extrairTextoArquivo(file, statusEl) {
   const buffer = await file.arrayBuffer();
   const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
   let texto = "";
-  const maxPaginasTexto = Math.min(pdf.numPages, 3);
+  const maxPaginasTexto = Math.min(pdf.numPages, 2);
 
   for (let i = 1; i <= maxPaginasTexto; i++) {
     const page = await pdf.getPage(i);
@@ -277,12 +289,12 @@ async function extrairTextoArquivo(file, statusEl) {
 
   if (texto.trim().length < 60) {
     const page = await pdf.getPage(1);
-    const viewport = page.getViewport({ scale: 1.4 });
+    const viewport = page.getViewport({ scale: 1.2 });
     const canvas = document.createElement("canvas");
     canvas.width = viewport.width;
-    canvas.height = viewport.height;
+    canvas.height = Math.round(viewport.height * 0.58);
     await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
-    const textoOCR = await executarOCRImagem(canvas, statusEl, `${file.name} (Pág 1)`);
+    const textoOCR = await executarOCRImagem(canvas, statusEl, `${file.name} (Resumo)`);
     canvas.width = 0;
     canvas.height = 0;
     page.cleanup();
@@ -415,25 +427,25 @@ async function processarListaArquivos(files) {
         continue;
       }
 
-      status.textContent = `Lendo fatura ${idx + 1} de ${files.length}: "${sanitizarTexto(file.name, 26)}"...`;
-      await new Promise((resolve) => setTimeout(resolve, 30));
+      status.textContent = `Lendo ${idx + 1}/${files.length}: "${sanitizarTexto(file.name, 26)}"...`;
+      await new Promise((resolve) => setTimeout(resolve, 10));
 
       try {
         const texto = await extrairTextoArquivo(file, status);
         faturas.push(analisarTextoFatura(texto, file.name));
         processados++;
-        document.getElementById("resultadoCard").classList.remove("hidden");
-        document.getElementById("cardsIndividuaisSection").classList.remove("hidden");
-        recalcular();
       } catch (err) {
-        status.textContent = `Erro ao ler "${sanitizarTexto(file.name, 25)}": ${sanitizarTexto(err.message, 50)}`;
+        status.textContent = `Erro ao ler "${sanitizarTexto(file.name, 25)}": ${sanitizarTexto(err.message, 65)}`;
       }
     }
 
-    const segundos = ((performance.now() - inicio) / 1000).toFixed(1);
     if (processados > 0) {
-      status.textContent = `✓ ${processados} fatura(s) processada(s) em ${segundos}s.`;
+      document.getElementById("resultadoCard").classList.remove("hidden");
+      document.getElementById("cardsIndividuaisSection").classList.remove("hidden");
+      recalcular();
       atualizarSeletorSimulador(faturas[0].id);
+      const segundos = ((performance.now() - inicio) / 1000).toFixed(1);
+      status.textContent = `✓ ${processados} fatura(s) processada(s) em ${segundos}s.`;
     }
   } finally {
     document.getElementById("fileInput").value = "";
