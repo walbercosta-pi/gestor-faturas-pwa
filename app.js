@@ -3,7 +3,7 @@
 pdfjsLib.GlobalWorkerOptions.workerSrc =
   "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 
-const STORAGE_KEY = "gestor_faturas_prod_v1";
+const STORAGE_KEY = "gestor_faturas_prod_v2";
 const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25 MB
 
 if ("serviceWorker" in navigator) {
@@ -14,13 +14,17 @@ let deferredPrompt = null;
 let faturas = [];
 let ultimoSaldoRestanteTotal = 0;
 
+function gerarIdUnico() {
+  return `fat_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
 function sanitizarNumero(val, min = 0, max = 10000000) {
   const n = parseFloat(val);
   if (isNaN(n) || !isFinite(n)) return min;
   return Math.min(max, Math.max(min, n));
 }
 
-function sanitizarTexto(str, maxLen = 40) {
+function sanitizarTexto(str, maxLen = 45) {
   return String(str || "")
     .replace(/[\u0000-\u001F\u007F<>]/g, "")
     .trim()
@@ -71,6 +75,8 @@ function salvarLocal() {
     taxaCartao: sanitizarNumero(document.getElementById("taxaCartao").value, 0, 50),
     taxaConsig: sanitizarNumero(document.getElementById("taxaConsig").value, 0, 50),
     faturas: faturas.map((f) => ({
+      id: sanitizarTexto(f.id, 30),
+      arquivoOrigem: sanitizarTexto(f.arquivoOrigem, 45),
       instituicao: sanitizarTexto(f.instituicao, 30),
       vencimento: sanitizarTexto(f.vencimento, 15),
       total: sanitizarNumero(f.total),
@@ -115,6 +121,8 @@ function carregarLocal() {
 
     if (Array.isArray(estado.faturas) && estado.faturas.length > 0) {
       faturas = estado.faturas.slice(0, 100).map((f) => ({
+        id: sanitizarTexto(f && f.id, 30) || gerarIdUnico(),
+        arquivoOrigem: sanitizarTexto(f && f.arquivoOrigem, 45) || "Manual",
         instituicao: sanitizarTexto(f && f.instituicao, 30),
         vencimento: sanitizarTexto(f && f.vencimento, 15),
         total: sanitizarNumero(f && f.total),
@@ -122,6 +130,7 @@ function carregarLocal() {
         juros: sanitizarNumero(f && f.juros, 0, 50),
       }));
       document.getElementById("resultadoCard").classList.remove("hidden");
+      document.getElementById("cardsIndividuaisSection").classList.remove("hidden");
       recalcular();
     }
   } catch (e) {
@@ -137,6 +146,7 @@ function limparDadosLocais() {
   document.getElementById("essenciais").value = 3200;
   document.getElementById("reserva").value = 300;
   document.getElementById("resultadoCard").classList.add("hidden");
+  document.getElementById("cardsIndividuaisSection").classList.add("hidden");
   document.getElementById("statusLeitura").textContent = "";
   document.getElementById("statusSave").textContent = "✓ Dados limpos";
 }
@@ -152,28 +162,33 @@ function abrirAba(idAba) {
 }
 
 function identificarBanco(texto, nomeArquivo) {
+  const combinacao = `${texto.slice(0, 3000)} ${nomeArquivo}`;
   const mapa = [
-    ["Nubank", /nubank|nu pagamentos/i],
-    ["Itaú", /ita[uú]|itaucard/i],
-    ["Bradesco", /bradesco|bradescard/i],
-    ["Banco do Brasil", /banco do brasil|ourocard/i],
-    ["Santander", /santander|way/i],
-    ["Caixa", /caixa econ[oô]mica|cart[oõ]es caixa/i],
-    ["Inter", /banco inter|\binter\b/i],
-    ["C6 Bank", /c6 bank|\bc6\b/i],
-    ["XP", /banco xp|xp investimentos/i],
-    ["BTG Pactual", /btg pactual/i],
-    ["Mercado Pago", /mercado pago/i],
+    ["Nubank", /nubank|nu\s*pagamentos/i],
+    ["Itaú", /ita[uú]|itaucard|personnalit[eé]|uniclass/i],
+    ["Bradesco", /bradesco|bradescard|elo\s+bradesco/i],
+    ["Banco do Brasil", /banco\s+do\s+brasil|ourocard/i],
+    ["Santander", /santander|cart[oõ]es\s+way|sx\s+visa/i],
+    ["Caixa", /caixa\s+econ[oô]mica|cart[oõ]es\s+caixa/i],
+    ["Inter", /banco\s+inter|\binter\b/i],
+    ["C6 Bank", /c6\s*bank|\bc6\b/i],
+    ["XP", /banco\s+xp|xp\s+investimentos/i],
+    ["BTG Pactual", /btg\s+pactual/i],
+    ["Sicredi", /sicredi/i],
+    ["Sicoob", /sicoob/i],
+    ["Mercado Pago", /mercado\s+pago/i],
     ["PicPay", /picpay/i],
+    ["Will Bank", /will\s*bank/i],
+    ["Neon", /banco\s+neon|\bneon\b/i],
   ];
   for (const [nome, regex] of mapa) {
-    if (regex.test(texto)) return nome;
+    if (regex.test(combinacao)) return nome;
   }
-  return sanitizarTexto(nomeArquivo.replace(/\.(pdf|png|jpg|jpeg)$/i, ""), 18) || "Cartão";
+  return sanitizarTexto(nomeArquivo.replace(/\.(pdf|png|jpg|jpeg)$/i, ""), 22) || "Cartão";
 }
 
-async function executarOCRImagem(imagemFonte, statusEl, nomeArquivo) {
-  statusEl.textContent = `Executando OCR em "${sanitizarTexto(nomeArquivo, 30)}"...`;
+async function executarOCRImagem(imagemFonte, statusEl, rotulo) {
+  statusEl.textContent = `Executando OCR individual em "${sanitizarTexto(rotulo, 32)}"...`;
   const worker = await Tesseract.createWorker("por");
   try {
     const ret = await worker.recognize(imagemFonte);
@@ -189,16 +204,30 @@ async function extrairTextoArquivo(file, statusEl) {
   }
 
   const buffer = await file.arrayBuffer();
-  const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+  const loadingTask = pdfjsLib.getDocument({ data: buffer });
+  const pdf = await loadingTask.promise;
   let texto = "";
   const maxPaginasTexto = Math.min(pdf.numPages, 15);
+
   for (let i = 1; i <= maxPaginasTexto; i++) {
     const page = await pdf.getPage(i);
     const content = await page.getTextContent();
-    texto += content.items.map((item) => item.str).join(" ") + "\n";
+    // Preserva quebras de linha aproximadas pela coordenada Y para não misturar colunas de valores
+    let ultimaY = null;
+    let linhaAtual = [];
+    for (const item of content.items) {
+      const y = item.transform ? Math.round(item.transform[5]) : 0;
+      if (ultimaY !== null && Math.abs(y - ultimaY) > 6) {
+        texto += linhaAtual.join(" ") + "\n";
+        linhaAtual = [];
+      }
+      linhaAtual.push(item.str);
+      ultimaY = y;
+    }
+    if (linhaAtual.length) texto += linhaAtual.join(" ") + "\n";
   }
 
-  if (texto.trim().length < 50) {
+  if (texto.trim().length < 60) {
     let textoOCR = "";
     const limitePaginas = Math.min(pdf.numPages, 2);
     for (let i = 1; i <= limitePaginas; i++) {
@@ -208,7 +237,7 @@ async function extrairTextoArquivo(file, statusEl) {
       canvas.width = viewport.width;
       canvas.height = viewport.height;
       await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
-      textoOCR += (await executarOCRImagem(canvas, statusEl, `${file.name} - Pág ${i}`)) + "\n";
+      textoOCR += (await executarOCRImagem(canvas, statusEl, `${file.name} (Pág ${i})`)) + "\n";
     }
     return textoOCR;
   }
@@ -218,32 +247,88 @@ async function extrairTextoArquivo(file, statusEl) {
 
 function analisarTextoFatura(texto, nomeArquivo) {
   const instituicao = identificarBanco(texto, nomeArquivo);
-  const regexTotal =
-    /(?:total\s+(?:da\s+)?fatura|valor\s+total|total\s+a\s+pagar)[^\d]{0,30}(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i;
-  const matchTotal = texto.match(regexTotal);
-  let valorTotal = matchTotal ? parseBRL(matchTotal[1]) : 0;
+  const linhas = texto.split(/\r?\n/);
 
-  if (valorTotal === 0) {
-    const todos = [...texto.matchAll(/(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/g)]
-      .map((m) => parseBRL(m[1]))
-      .filter((v) => v >= 10 && v <= 500000);
-    if (todos.length) valorTotal = Math.max(...todos);
+  // 1. Busca contextual linha a linha pelo Total da Fatura (ignorando linhas de Limite)
+  let valorTotal = 0;
+  const regexRotuloTotal =
+    /(?:total\s+(?:da\s+|desta\s+)?fatura|valor\s+total\s+(?:da\s+fatura|a\s+pagar)|total\s+a\s+pagar|saldo\s+devedor\s+atual)/i;
+  const regexIgnorarLimite =
+    /(?:limite\s+total|limite\s+dispon[ií]vel|limite\s+de\s+cr[eé]dito|limite\s+saque|fatura\s+anterior)/i;
+  const regexValorMonetario = /(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/;
+
+  for (let idx = 0; idx < linhas.length; idx++) {
+    const linha = linhas[idx];
+    if (regexIgnorarLimite.test(linha)) continue;
+    if (regexRotuloTotal.test(linha)) {
+      const bloco = `${linha} ${linhas[idx + 1] || ""}`;
+      const match = bloco.match(regexValorMonetario);
+      if (match) {
+        const candidato = parseBRL(match[1]);
+        if (candidato > 0) {
+          valorTotal = candidato;
+          break;
+        }
+      }
+    }
   }
 
-  const matchMin = texto.match(
-    /(?:pagamento\s+m[ií]nimo|m[ií]nimo)[^\d]{0,30}(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/i
-  );
-  const valorMinimo = matchMin ? parseBRL(matchMin[1]) : Number((valorTotal * 0.15).toFixed(2));
+  // Fallback seguro: analisa apenas as primeiras 45 linhas (resumo da fatura), descartando linhas de limite
+  if (valorTotal === 0) {
+    const candidatosResumo = [];
+    for (const linha of linhas.slice(0, 45)) {
+      if (regexIgnorarLimite.test(linha)) continue;
+      const matches = [...linha.matchAll(/(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/g)];
+      for (const m of matches) {
+        const v = parseBRL(m[1]);
+        if (v >= 15 && v <= 100000) candidatosResumo.push(v);
+      }
+    }
+    if (candidatosResumo.length) {
+      valorTotal = Math.max(...candidatosResumo);
+    }
+  }
 
-  const matchVenc = texto.match(/(?:vencimento|vence\s+em)[^\d]{0,20}(\d{2}\/\d{2}\/\d{4})/i);
+  // 2. Pagamento Mínimo (linha a linha)
+  let valorMinimo = 0;
+  for (let idx = 0; idx < linhas.length; idx++) {
+    const linha = linhas[idx];
+    if (/(?:pagamento\s+m[ií]nimo|valor\s+m[ií]nimo|m[ií]nimo\s+a\s+pagar)/i.test(linha)) {
+      const bloco = `${linha} ${linhas[idx + 1] || ""}`;
+      const match = bloco.match(regexValorMonetario);
+      if (match) {
+        const candMin = parseBRL(match[1]);
+        if (candMin > 0 && (valorTotal === 0 || candMin <= valorTotal)) {
+          valorMinimo = candMin;
+          break;
+        }
+      }
+    }
+  }
+  if (valorMinimo === 0 && valorTotal > 0) {
+    valorMinimo = Number((valorTotal * 0.15).toFixed(2));
+  }
+
+  // 3. Data de Vencimento
+  const matchVenc = texto.match(/(?:vencimento|vence\s+em|data\s+de\s+vencimento)[^\d]{0,25}(\d{2}\/\d{2}\/\d{4})/i);
   const vencimento = matchVenc ? matchVenc[1] : "Não ident.";
 
+  // 4. Taxa de Juros do Rotativo (se constar no quadro de encargos da fatura)
+  let jurosRotativo = 14.5;
+  const matchJuros = texto.match(/(?:juros\s+do\s+rotativo|cr[eé]dito\s+rotativo)[^\d]{0,35}(\d{1,2}[,.]\d{1,2})\s*%/i);
+  if (matchJuros) {
+    const jParsed = sanitizarNumero(matchJuros[1].replace(",", "."), 1, 35);
+    if (jParsed >= 2) jurosRotativo = jParsed;
+  }
+
   return {
+    id: gerarIdUnico(),
+    arquivoOrigem: sanitizarTexto(nomeArquivo, 45),
     instituicao: sanitizarTexto(instituicao, 30),
     vencimento: sanitizarTexto(vencimento, 15),
     total: valorTotal,
     minimo: valorMinimo,
-    juros: 14.5,
+    juros: jurosRotativo,
   };
 }
 
@@ -253,31 +338,37 @@ async function processarArquivos(event) {
   const status = document.getElementById("statusLeitura");
   let processados = 0;
 
-  for (const file of files) {
+  for (let idx = 0; idx < files.length; idx++) {
+    const file = files[idx];
     if (file.size > MAX_FILE_SIZE) {
       status.textContent = `Arquivo "${sanitizarTexto(file.name, 25)}" ignorado por exceder 25 MB.`;
       continue;
     }
     try {
-      status.textContent = `Processando "${sanitizarTexto(file.name, 25)}"...`;
+      status.textContent = `Isolando e lendo fatura ${idx + 1} de ${files.length}: "${sanitizarTexto(file.name, 28)}"...`;
       const texto = await extrairTextoArquivo(file, status);
-      faturas.push(analisarTextoFatura(texto, file.name));
+      const faturaIsolada = analisarTextoFatura(texto, file.name);
+      faturas.push(faturaIsolada);
       processados++;
+      // Atualiza a tela incrementalmente a cada fatura concluída
+      document.getElementById("resultadoCard").classList.remove("hidden");
+      document.getElementById("cardsIndividuaisSection").classList.remove("hidden");
+      recalcular();
     } catch (err) {
-      status.textContent = `Não foi possível ler "${sanitizarTexto(file.name, 25)}" (verifique se o PDF possui senha).`;
+      status.textContent = `Erro ao ler "${sanitizarTexto(file.name, 25)}" (verifique se o PDF possui senha).`;
     }
   }
 
   if (processados > 0) {
-    status.textContent = `${processados} arquivo(s) processado(s) com sucesso.`;
-    document.getElementById("resultadoCard").classList.remove("hidden");
-    recalcular();
+    status.textContent = `✓ ${processados} fatura(s) processada(s) e isolada(s) individualmente.`;
   }
   event.target.value = "";
 }
 
 function adicionarLinhaManual() {
   faturas.push({
+    id: gerarIdUnico(),
+    arquivoOrigem: "Lançamento Manual",
     instituicao: "Novo Cartão",
     vencimento: "10/01/2027",
     total: 1000,
@@ -285,28 +376,32 @@ function adicionarLinhaManual() {
     juros: 14.5,
   });
   document.getElementById("resultadoCard").classList.remove("hidden");
+  document.getElementById("cardsIndividuaisSection").classList.remove("hidden");
   recalcular();
 }
 
-function removerLinha(idx) {
-  faturas.splice(idx, 1);
+function removerLinhaPorId(id) {
+  faturas = faturas.filter((f) => f.id !== id);
   salvarLocal();
   if (!faturas.length) {
     document.getElementById("resultadoCard").classList.add("hidden");
+    document.getElementById("cardsIndividuaisSection").classList.add("hidden");
   } else {
     recalcular();
   }
 }
 
-function atualizarCampo(idx, campo, valor) {
+function atualizarCampoPorId(id, campo, valor) {
+  const alvo = faturas.find((f) => f.id === id);
+  if (!alvo) return;
   if (campo === "instituicao") {
-    faturas[idx][campo] = sanitizarTexto(valor, 30);
+    alvo[campo] = sanitizarTexto(valor, 30);
   } else if (campo === "vencimento") {
-    faturas[idx][campo] = sanitizarTexto(valor, 15);
+    alvo[campo] = sanitizarTexto(valor, 15);
   } else if (campo === "juros") {
-    faturas[idx][campo] = sanitizarNumero(valor, 0, 50);
+    alvo[campo] = sanitizarNumero(valor, 0, 50);
   } else {
-    faturas[idx][campo] = sanitizarNumero(valor, 0, 10000000);
+    alvo[campo] = sanitizarNumero(valor, 0, 10000000);
   }
   recalcular();
 }
@@ -322,9 +417,18 @@ function criarInputTabela(tipo, valor, largura, onChangeFn, step = null) {
   return inp;
 }
 
+function abrirSimuladorIndividual(fatura, saldoRestante) {
+  const valorSimular = saldoRestante > 0 ? saldoRestante : fatura.total;
+  document.getElementById("simSaldo").value = valorSimular.toFixed(2);
+  document.getElementById("tituloSimulador").textContent =
+    `Simulador Individual: ${fatura.instituicao} (${fatura.arquivoOrigem})`;
+  abrirAba("abaSimulador");
+}
+
 function recalcular() {
   salvarLocal();
   if (!faturas.length) return;
+
   const renda = sanitizarNumero(document.getElementById("renda").value);
   const essenciais = sanitizarNumero(document.getElementById("essenciais").value);
   const reserva = sanitizarNumero(document.getElementById("reserva").value);
@@ -339,74 +443,94 @@ function recalcular() {
   document.getElementById("mMinimos").textContent = formatBRL(totalMinimos);
   document.getElementById("mComp").textContent = `${comp}%`;
 
-  const indicesOrdenados = faturas
-    .map((_, idx) => idx)
-    .sort((a, b) => faturas[b].juros - faturas[a].juros || faturas[a].total - faturas[b].total);
+  // Ranking Avalanche individual (maior juros primeiro; desempate pelo menor saldo para eliminar cartões rápido)
+  const rankingIds = [...faturas]
+    .sort((a, b) => b.juros - a.juros || a.total - b.total)
+    .map((f) => f.id);
 
-  const alocacoes = new Array(faturas.length).fill(0);
+  const mapaAlocacao = new Map();
   const alerta = document.getElementById("alertaEstrategia");
 
   if (capacidade >= totalDivida) {
-    faturas.forEach((f, i) => (alocacoes[i] = f.total));
+    faturas.forEach((f) => mapaAlocacao.set(f.id, f.total));
     setAlertaSeguro(
       alerta,
       "alert-ok",
       "Cenário Saudável:",
-      "Sua capacidade cobre 100% das faturas sem comprometer suas despesas essenciais."
+      "Sua capacidade cobre 100% das faturas isoladas sem comprometer suas despesas essenciais."
     );
   } else if (capacidade >= totalMinimos) {
     let excedente = capacidade - totalMinimos;
-    for (const i of indicesOrdenados) {
-      const base = faturas[i].minimo;
-      const faltante = Math.max(0, faturas[i].total - base);
+    for (const id of rankingIds) {
+      const fat = faturas.find((f) => f.id === id);
+      const base = fat.minimo;
+      const faltante = Math.max(0, fat.total - base);
       const extra = Math.min(excedente, faltante);
       excedente -= extra;
-      alocacoes[i] = Number((base + extra).toFixed(2));
+      mapaAlocacao.set(id, Number((base + extra).toFixed(2)));
     }
     setAlertaSeguro(
       alerta,
       "alert-warn",
-      "Atenção (Estratégia Avalanche):",
-      "Todos os mínimos estão cobertos e o saldo extra foi concentrado no cartão de maior juros. Parcele o saldo restante ou simule a troca por consignado na Aba 2."
+      "Atenção (Estratégia Avalanche Individualizada):",
+      "Os mínimos de todas as faturas estão cobertos e o excedente foi direcionado prioritariamente para a fatura de maior taxa. Veja o plano individual de cada cartão abaixo."
     );
   } else {
-    for (let i = 0; i < faturas.length; i++) {
-      const peso = totalDivida > 0 ? faturas[i].total / totalDivida : 0;
-      alocacoes[i] = Number((peso * capacidade).toFixed(2));
+    for (const f of faturas) {
+      const peso = totalDivida > 0 ? f.total / totalDivida : 0;
+      mapaAlocacao.set(f.id, Number((peso * capacidade).toFixed(2)));
     }
     setAlertaSeguro(
       alerta,
       "alert-crit",
       "Risco de Superendividamento:",
-      "Capacidade inferior à soma dos mínimos. Utilize o rateio proporcional abaixo para repactuação (Lei nº 14.181/2021) preservando seu mínimo existencial."
+      "Capacidade inferior à soma dos mínimos. Aplicado rateio proporcional isonômico por fatura (Lei nº 14.181/2021) para repactuação individual."
     );
   }
 
   const tbody = document.getElementById("tabelaFaturas");
+  const containerCards = document.getElementById("containerCardsIndividuais");
   tbody.textContent = "";
+  containerCards.textContent = "";
   ultimoSaldoRestanteTotal = 0;
 
-  faturas.forEach((f, i) => {
-    const pagar = alocacoes[i];
+  faturas.forEach((f) => {
+    const pagar = mapaAlocacao.get(f.id) || 0;
     const restante = Math.max(0, Number((f.total - pagar).toFixed(2)));
+    const ordemPrioridade = rankingIds.indexOf(f.id) + 1;
     ultimoSaldoRestanteTotal += restante;
 
+    // 1. Linha na Tabela Consolidada
     const tr = document.createElement("tr");
 
     const tdInst = document.createElement("td");
-    tdInst.appendChild(criarInputTabela("text", f.instituicao, null, (v) => atualizarCampo(i, "instituicao", v)));
+    tdInst.appendChild(
+      criarInputTabela("text", f.instituicao, null, (v) => atualizarCampoPorId(f.id, "instituicao", v))
+    );
+    const spanArq = document.createElement("span");
+    spanArq.className = "file-ref";
+    spanArq.textContent = `📄 ${f.arquivoOrigem}`;
+    tdInst.appendChild(spanArq);
 
     const tdVenc = document.createElement("td");
-    tdVenc.appendChild(criarInputTabela("text", f.vencimento, "95px", (v) => atualizarCampo(i, "vencimento", v)));
+    tdVenc.appendChild(
+      criarInputTabela("text", f.vencimento, "95px", (v) => atualizarCampoPorId(f.id, "vencimento", v))
+    );
 
     const tdTot = document.createElement("td");
-    tdTot.appendChild(criarInputTabela("number", f.total, "100px", (v) => atualizarCampo(i, "total", v), "10"));
+    tdTot.appendChild(
+      criarInputTabela("number", f.total, "100px", (v) => atualizarCampoPorId(f.id, "total", v), "10")
+    );
 
     const tdMin = document.createElement("td");
-    tdMin.appendChild(criarInputTabela("number", f.minimo, "90px", (v) => atualizarCampo(i, "minimo", v), "10"));
+    tdMin.appendChild(
+      criarInputTabela("number", f.minimo, "90px", (v) => atualizarCampoPorId(f.id, "minimo", v), "10")
+    );
 
     const tdJur = document.createElement("td");
-    tdJur.appendChild(criarInputTabela("number", f.juros, "70px", (v) => atualizarCampo(i, "juros", v), "0.1"));
+    tdJur.appendChild(
+      criarInputTabela("number", f.juros, "70px", (v) => atualizarCampoPorId(f.id, "juros", v), "0.1")
+    );
 
     const tdPagar = document.createElement("td");
     const strongPagar = document.createElement("strong");
@@ -434,11 +558,67 @@ function recalcular() {
     const btnDel = document.createElement("button");
     btnDel.className = "btn-danger";
     btnDel.textContent = "✕";
-    btnDel.addEventListener("click", () => removerLinha(i));
+    btnDel.title = "Remover esta fatura";
+    btnDel.addEventListener("click", () => removerLinhaPorId(f.id));
     tdDel.appendChild(btnDel);
 
     tr.append(tdInst, tdVenc, tdTot, tdMin, tdJur, tdPagar, tdRest, tdStatus, tdDel);
     tbody.appendChild(tr);
+
+    // 2. Card Individualizado para Tratamento Específico da Fatura
+    const card = document.createElement("div");
+    let classePrio = "prio-ok";
+    let recomendacaoTexto = "";
+
+    if (restante === 0) {
+      classePrio = "prio-ok";
+      recomendacaoTexto = `Quitação integral recomendada no vencimento (${f.vencimento}). Elimina 100% dos encargos de ${f.juros}% a.m. deste cartão.`;
+    } else if (capacidade >= totalMinimos) {
+      classePrio = "prio-warn";
+      const mesesEstimados = pagar > 0 ? Math.ceil(f.total / pagar) : 0;
+      recomendacaoTexto = `Pague exatamente ${formatBRL(pagar)} (cobre o mínimo e evita restrição). Para o saldo restante de ${formatBRL(restante)}, contrate o parcelamento da fatura antes do vencimento e suspenda novas compras neste cartão (prazo estimado: ~${mesesEstimados} meses).`;
+    } else {
+      classePrio = "prio-crit";
+      recomendacaoTexto = `Cota proporcional de ${formatBRL(pagar)} (${((f.total / (totalDivida || 1)) * 100).toFixed(1)}% do orçamento disponível). Não pague avulso no rotativo: protocole proposta de repactuação para o saldo de ${formatBRL(restante)} com base na Lei 14.181/2021.`;
+    }
+
+    card.className = `indiv-card ${classePrio}`;
+
+    const headerDiv = document.createElement("div");
+    headerDiv.className = "indiv-header";
+
+    const infoLeft = document.createElement("div");
+    const titleDiv = document.createElement("div");
+    titleDiv.className = "indiv-title";
+    titleDiv.textContent = `${ordemPrioridade}º Prioridade • ${f.instituicao}`;
+
+    const metaDiv = document.createElement("div");
+    metaDiv.className = "indiv-meta";
+    metaDiv.textContent = `Arquivo: ${f.arquivoOrigem} | Venc.: ${f.vencimento} | Juros: ${f.juros}% a.m.`;
+    infoLeft.append(titleDiv, metaDiv);
+
+    const badgeCard = badge.cloneNode(true);
+    headerDiv.append(infoLeft, badgeCard);
+
+    const bodyDiv = document.createElement("div");
+    bodyDiv.className = "indiv-body";
+    bodyDiv.textContent = recomendacaoTexto;
+
+    const footerDiv = document.createElement("div");
+    footerDiv.className = "indiv-footer";
+
+    const resumoValores = document.createElement("span");
+    resumoValores.className = "indiv-meta";
+    resumoValores.textContent = `Total: ${formatBRL(f.total)} | Pagar: ${formatBRL(pagar)} | Restante: ${formatBRL(restante)}`;
+
+    const btnSimIndiv = document.createElement("button");
+    btnSimIndiv.className = "btn btn-outline btn-sm";
+    btnSimIndiv.textContent = "🔄 Simular este Cartão";
+    btnSimIndiv.addEventListener("click", () => abrirSimuladorIndividual(f, restante));
+
+    footerDiv.append(resumoValores, btnSimIndiv);
+    card.append(headerDiv, bodyDiv, footerDiv);
+    containerCards.appendChild(card);
   });
 }
 
@@ -446,6 +626,8 @@ function enviarSaldoParaSimulador() {
   if (ultimoSaldoRestanteTotal > 0) {
     document.getElementById("simSaldo").value = ultimoSaldoRestanteTotal.toFixed(2);
   }
+  document.getElementById("tituloSimulador").textContent =
+    "Comparativo Consolidado: Saldo Total Restante vs. Crédito Consignado";
   abrirAba("abaSimulador");
 }
 
@@ -552,13 +734,14 @@ function sanitizarCelulaCSV(valor) {
 }
 
 function exportarCSV() {
-  let csv = "Instituicao;Vencimento;Valor Total;Minimo;Juros %;Alocacao Sugerida;Saldo Restante\n";
+  let csv = "Instituicao;Arquivo Origem;Vencimento;Valor Total;Minimo;Juros %;Alocacao Sugerida;Saldo Restante\n";
   const rows = document.querySelectorAll("#tabelaFaturas tr");
   rows.forEach((tr, i) => {
     const tds = tr.querySelectorAll("td");
     csv +=
       [
         sanitizarCelulaCSV(faturas[i].instituicao),
+        sanitizarCelulaCSV(faturas[i].arquivoOrigem),
         sanitizarCelulaCSV(faturas[i].vencimento),
         sanitizarCelulaCSV(faturas[i].total),
         sanitizarCelulaCSV(faturas[i].minimo),
@@ -570,12 +753,11 @@ function exportarCSV() {
   const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
-  link.download = "plano_quitacao_faturas.csv";
+  link.download = "plano_quitacao_individualizado.csv";
   link.click();
   URL.revokeObjectURL(link.href);
 }
 
-// Vinculação estrita de eventos (Strict CSP)
 window.addEventListener("beforeinstallprompt", (e) => {
   e.preventDefault();
   deferredPrompt = e;
