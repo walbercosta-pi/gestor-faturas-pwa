@@ -7,7 +7,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; worker-src 'self' blob: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; connect-src 'self' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://tessdata.projectnaptha.com; img-src 'self' data: blob: https://cdn-icons-png.flaticon.com; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'none';" />
   <link rel="manifest" href="manifest.json" />
   <title>Gestor Inteligente de Faturas</title>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" integrity="sha512-q+4liFwdPC/bNdhUpZx6aXDx/h77yEQtn4I1slHydcbZK34nLaR3cAeYSJshoxIOq3mjEf7xJE8YWIUHMn+oCQ==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" crossorigin="anonymous"></script>
   <style>
     :root {
@@ -88,8 +88,8 @@
     .priv-label { font-size: 0.8rem; color: #e2e8f0; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; margin: 0; }
     .hidden { display: none; }
     .hint-text { font-size: 0.82rem; color: #64748b; }
-    .status-text { margin-top: 10px; font-size: 0.85rem; color: #2563eb; font-weight: 500; }
-    .actions-row { margin-top: 16px; display: flex; gap: 10px; flex-wrap: wrap; }
+    .status-text { margin-top: 10px; font-size: 0.86rem; color: #2563eb; font-weight: 600; }
+    .actions-row { margin-top: 14px; display: flex; gap: 10px; flex-wrap: wrap; }
     .sub-desc { font-size: 0.86rem; color: var(--muted); margin-top: -6px; margin-bottom: 14px; }
     .sim-result { margin-top: 12px; font-size: 0.9rem; line-height: 1.6; }
     .txt-danger { color: var(--danger); }
@@ -118,7 +118,7 @@
         <span id="statusSave" class="save-tag">✓ Salvamento local ativo</span>
       </div>
       <div class="header-actions">
-        <label class="priv-label" title="Não salva dados no navegador (ideal para PC compartilhado)">
+        <label class="priv-label" title="Não salva dados no navegador">
           <input type="checkbox" id="modoPrivado" /> Modo Privado
         </label>
         <button id="btnInstalar" class="btn btn-install">📲 Instalar App</button>
@@ -154,11 +154,18 @@
       <div class="card">
         <h2>Upload Múltiplo de Faturas (PDF Nativo, Escaneado ou Foto)</h2>
         <label class="upload-box" for="fileInput">
-          <strong>📄 Selecione uma ou várias faturas de uma vez (PDF, JPG ou PNG — máx. 25 MB cada)</strong><br />
+          <strong>📄 Toque aqui para selecionar uma ou várias faturas (PDF, JPG ou PNG)</strong><br />
           <span class="hint-text">Cada arquivo é isolado individualmente com detecção anti-limite e diagnóstico próprio.</span>
           <input type="file" id="fileInput" accept="application/pdf,image/png,image/jpeg" multiple />
         </label>
-        <div id="statusLeitura" class="status-text"></div>
+
+        <div class="actions-row">
+          <button id="btnProcessarAgora" class="btn">⚡ Processar Faturas e Gerar Plano</button>
+          <button id="btnAddCartaoTopo" class="btn btn-outline">+ Adicionar Cartão Manualmente</button>
+          <button id="btnIrSimuladorTopo" class="btn btn-outline">🔄 Simular Faturas Carregadas</button>
+        </div>
+
+        <div id="statusLeitura" class="status-text">Nenhuma fatura processada ainda. Selecione os arquivos acima.</div>
       </div>
 
       <div class="card hidden" id="resultadoCard">
@@ -194,6 +201,7 @@
         <div class="actions-row">
           <button id="btnAddCartao" class="btn">+ Adicionar Cartão Manual</button>
           <button id="btnExportarCSV" class="btn btn-outline">📥 Exportar CSV Seguro</button>
+          <button id="btnEnviarSimulador" class="btn btn-outline">🔄 Simular Saldo Restante na Aba 2</button>
         </div>
       </div>
 
@@ -208,7 +216,6 @@
 
     <!-- ABA 2: SIMULADOR PARCELAMENTO VS CONSIGNADO -->
     <div id="abaSimulador" class="tab-content">
-      <!-- QUADRO COMPARATIVO INDIVIDUAL DE TODAS AS FATURAS ANEXADAS -->
       <div class="card hidden" id="cardComparativoIndividualSim">
         <h2>Diagnóstico Individualizado no Simulador (Fatura por Fatura)</h2>
         <p class="sub-desc">
@@ -236,7 +243,7 @@
       <div class="card">
         <h2 id="tituloSimulador">Detalhamento & Tabela Price por Fatura Selecionada</h2>
         <p class="sub-desc">
-          Selecione qual fatura individual deseja detalhar mês a mês ou ajuste os parâmetros manualmente.
+          Selecione qual fatura individual deseja detalhar mês a mês ou informe um valor manualmente.
         </p>
 
         <div class="selector-bar hidden" id="boxSeletorFaturaSim">
@@ -247,7 +254,7 @@
         <div class="grid-2" style="margin-bottom:16px;">
           <div>
             <label for="simSaldo">Saldo Devedor da Fatura Selecionada (R$)</label>
-            <input type="number" id="simSaldo" value="3000" min="0" max="10000000" step="100" />
+            <input type="number" id="simSaldo" value="0" min="0" max="10000000" step="100" />
           </div>
           <div>
             <label for="simPrazo">Prazo Desejado (Meses)</label>
