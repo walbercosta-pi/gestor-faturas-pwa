@@ -1,11 +1,16 @@
 "use strict";
 
+// Defesa contra Clickjacking (compensa ausência de HTTP headers no GitHub Pages)
+if (window.top !== window.self) {
+  window.top.location = window.self.location;
+}
+
 if (typeof pdfjsLib !== "undefined") {
   pdfjsLib.GlobalWorkerOptions.workerSrc =
     "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 }
 
-const STORAGE_KEY = "gestor_faturas_prod_v5";
+const STORAGE_KEY = "gestor_faturas_prod_v6";
 const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25 MB
 
 if ("serviceWorker" in navigator) {
@@ -15,6 +20,7 @@ if ("serviceWorker" in navigator) {
 let deferredPrompt = null;
 let faturas = [];
 let mapaAlocacaoAtual = new Map();
+let processandoLote = false;
 
 function gerarIdUnico() {
   return `fat_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -170,9 +176,10 @@ function abrirAba(idAba) {
   if (idAba === "abaSimulador") {
     atualizarSeletorSimulador();
     if (!faturas.length) {
-      document.getElementById("simSaldo").value = "0";
-      document.getElementById("tituloSimulador").textContent =
-        "Comparativo: Parcelamento de Fatura vs. Crédito Consignado / Portabilidade";
+      if (sanitizarNumero(document.getElementById("simSaldo").value) === 0) {
+        document.getElementById("tituloSimulador").textContent =
+          "Comparativo: Parcelamento de Fatura vs. Crédito Consignado / Portabilidade";
+      }
     } else {
       const select = document.getElementById("selectFaturaSim");
       const escolhida = faturas.find((f) => f.id === select.value) || faturas[0];
@@ -213,9 +220,17 @@ function identificarBanco(texto, nomeArquivo) {
 }
 
 async function executarOCRImagem(imagemFonte, statusEl, rotulo) {
-  if (typeof Tesseract === "undefined") return "";
-  statusEl.textContent = `Executando OCR individual em "${sanitizarTexto(rotulo, 32)}"...`;
-  const worker = await Tesseract.createWorker("por");
+  if (typeof Tesseract === "undefined") {
+    throw new Error("Módulo OCR indisponível sem internet.");
+  }
+  const worker = await Tesseract.createWorker("por", 1, {
+    logger: (m) => {
+      if (m.status === "recognizing text" && typeof m.progress === "number") {
+        const pct = Math.round(m.progress * 100);
+        statusEl.textContent = `OCR em "${sanitizarTexto(rotulo, 26)}": ${pct}% concluído...`;
+      }
+    },
+  });
   try {
     const ret = await worker.recognize(imagemFonte);
     return ret.data.text || "";
@@ -230,7 +245,7 @@ async function extrairTextoArquivo(file, statusEl) {
   }
 
   if (typeof pdfjsLib === "undefined") {
-    throw new Error("Biblioteca PDF.js indisponível offline.");
+    throw new Error("Leitor PDF indisponível offline.");
   }
 
   const buffer = await file.arrayBuffer();
@@ -356,8 +371,20 @@ function analisarTextoFatura(texto, nomeArquivo) {
   };
 }
 
+function definirEstadoBotoesProcessamento(bloqueado) {
+  const btnProc = document.getElementById("btnProcessarAgora");
+  const fileInp = document.getElementById("fileInput");
+  btnProc.disabled = bloqueado;
+  fileInp.disabled = bloqueado;
+  btnProc.textContent = bloqueado
+    ? "⏳ Lendo faturas, aguarde..."
+    : "⚡ Processar Faturas e Gerar Plano";
+}
+
 async function processarListaArquivos(files) {
+  if (processandoLote) return;
   const status = document.getElementById("statusLeitura");
+
   if (!files || !files.length) {
     if (faturas.length > 0) {
       document.getElementById("resultadoCard").classList.remove("hidden");
@@ -370,31 +397,39 @@ async function processarListaArquivos(files) {
     return;
   }
 
+  processandoLote = true;
+  definirEstadoBotoesProcessamento(true);
   let processados = 0;
 
-  for (let idx = 0; idx < files.length; idx++) {
-    const file = files[idx];
-    if (file.size > MAX_FILE_SIZE) {
-      status.textContent = `Arquivo "${sanitizarTexto(file.name, 25)}" ignorado por exceder 25 MB.`;
-      continue;
+  try {
+    for (let idx = 0; idx < files.length; idx++) {
+      const file = files[idx];
+      if (file.size > MAX_FILE_SIZE) {
+        status.textContent = `Arquivo "${sanitizarTexto(file.name, 25)}" ignorado por exceder 25 MB.`;
+        continue;
+      }
+      try {
+        status.textContent = `Isolando e lendo fatura ${idx + 1} de ${files.length}: "${sanitizarTexto(file.name, 28)}"...`;
+        const texto = await extrairTextoArquivo(file, status);
+        const faturaIsolada = analisarTextoFatura(texto, file.name);
+        faturas.push(faturaIsolada);
+        processados++;
+        document.getElementById("resultadoCard").classList.remove("hidden");
+        document.getElementById("cardsIndividuaisSection").classList.remove("hidden");
+        recalcular();
+      } catch (err) {
+        status.textContent = `Erro ao ler "${sanitizarTexto(file.name, 25)}": ${sanitizarTexto(err.message, 60)}`;
+      }
     }
-    try {
-      status.textContent = `Isolando e lendo fatura ${idx + 1} de ${files.length}: "${sanitizarTexto(file.name, 28)}"...`;
-      const texto = await extrairTextoArquivo(file, status);
-      const faturaIsolada = analisarTextoFatura(texto, file.name);
-      faturas.push(faturaIsolada);
-      processados++;
-      document.getElementById("resultadoCard").classList.remove("hidden");
-      document.getElementById("cardsIndividuaisSection").classList.remove("hidden");
-      recalcular();
-    } catch (err) {
-      status.textContent = `Erro ao ler "${sanitizarTexto(file.name, 25)}" (verifique se o PDF possui senha ou conexão inicial com PDF.js).`;
-    }
-  }
 
-  if (processados > 0) {
-    status.textContent = `✓ ${processados} fatura(s) processada(s) e isolada(s) individualmente. Role abaixo para ver o plano e os botões de simulação.`;
-    atualizarSeletorSimulador(faturas[0].id);
+    if (processados > 0) {
+      status.textContent = `✓ ${processados} fatura(s) isolada(s) com sucesso. Confira o plano individual abaixo.`;
+      atualizarSeletorSimulador(faturas[0].id);
+    }
+  } finally {
+    document.getElementById("fileInput").value = "";
+    processandoLote = false;
+    definirEstadoBotoesProcessamento(false);
   }
 }
 
@@ -637,7 +672,6 @@ function recalcular() {
     tr.append(tdInst, tdVenc, tdTot, tdMin, tdJur, tdPagar, tdRest, tdStatus, tdDel);
     tbody.appendChild(tr);
 
-    // Card Individualizado
     const card = document.createElement("div");
     let classePrio = "prio-ok";
     let recomendacaoTexto = "";
@@ -795,12 +829,19 @@ function simularCredito() {
 
   const economia = totCartao - totConsig;
   const veredito = document.getElementById("vereditoSimulador");
-  if (economia > 0) {
+  if (saldo === 0) {
+    setAlertaSeguro(
+      veredito,
+      "alert-warn",
+      "Aguardando Valor:",
+      "Anexe uma fatura na Aba 1 ou digite um saldo devedor acima para calcular o comparativo."
+    );
+  } else if (economia > 0) {
     setAlertaSeguro(
       veredito,
       "alert-ok",
       "Troca Altamente Vantajosa:",
-      `Quitar esta fatura à vista usando a linha alternativa gera uma economia líquida de ${formatBRL(economia)} em juros e reduz sua parcela mensal em ${formatBRL(pCartao - pConsig)}.`
+      `Quitar este saldo à vista usando a linha alternativa gera uma economia líquida de ${formatBRL(economia)} em juros e reduz sua parcela mensal em ${formatBRL(pCartao - pConsig)}.`
     );
   } else {
     setAlertaSeguro(
