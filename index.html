@@ -24,7 +24,7 @@
     }
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body { margin: 0; background: var(--bg); color: var(--text); padding: 14px; }
-    .container { max-width: 1020px; margin: 0 auto; }
+    .container { max-width: 1060px; margin: 0 auto; }
     header {
       background: var(--primary); color: #fff; padding: 18px 20px; border-radius: 14px; margin-bottom: 16px;
       display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
@@ -46,7 +46,7 @@
     }
     .card h2 { margin: 0 0 14px; font-size: 1.05rem; color: var(--primary); }
     .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
-    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
     label { display: block; font-size: 0.82rem; font-weight: 600; color: var(--muted); margin-bottom: 5px; }
     input[type="number"], input[type="text"], select {
       width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.95rem;
@@ -59,6 +59,7 @@
       background: var(--accent); color: #fff; border: none; padding: 10px 16px; border-radius: 8px;
       font-weight: 600; cursor: pointer; font-size: 0.88rem; display: inline-flex; align-items: center; gap: 6px;
     }
+    .btn-sm { padding: 6px 10px; font-size: 0.78rem; }
     .btn-install { background: #16a34a; display: none; }
     .btn-outline { background: #fff; color: var(--primary); border: 1px solid var(--border); }
     .btn-ghost-light { background: rgba(255,255,255,0.12); color: #fff; border: 1px solid rgba(255,255,255,0.25); }
@@ -71,11 +72,12 @@
     .alert-ok { background: #dcfce7; color: #14532d; border: 1px solid #86efac; }
     .alert-warn { background: #fef3c7; color: #78350f; border: 1px solid #fcd34d; }
     .alert-crit { background: #fee2e2; color: #7f1d1d; border: 1px solid #fca5a5; }
-    .table-wrap { overflow-x: auto; max-height: 440px; overflow-y: auto; }
+    .table-wrap { overflow-x: auto; max-height: 460px; overflow-y: auto; }
     table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
-    th, td { padding: 9px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+    th, td { padding: 9px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
     th { background: #f8fafc; font-weight: 600; color: var(--muted); position: sticky; top: 0; z-index: 1; }
     td input { padding: 6px 8px; font-size: 0.85rem; }
+    .file-ref { display: block; font-size: 0.72rem; color: var(--muted); margin-top: 3px; }
     .badge { padding: 4px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; display: inline-block; }
     .b-ok { background: #dcfce7; color: #166534; }
     .b-warn { background: #fef3c7; color: #92400e; }
@@ -92,6 +94,18 @@
     .sim-result { margin-top: 12px; font-size: 0.9rem; line-height: 1.6; }
     .txt-danger { color: var(--danger); }
     .txt-success { color: var(--success); }
+    .indiv-card {
+      border: 1px solid var(--border); border-left: 5px solid var(--accent);
+      border-radius: 10px; padding: 14px; background: #ffffff;
+    }
+    .indiv-card.prio-ok { border-left-color: var(--success); }
+    .indiv-card.prio-warn { border-left-color: var(--warning); }
+    .indiv-card.prio-crit { border-left-color: var(--danger); }
+    .indiv-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+    .indiv-title { font-weight: 700; font-size: 0.98rem; color: var(--primary); }
+    .indiv-meta { font-size: 0.76rem; color: var(--muted); }
+    .indiv-body { font-size: 0.86rem; line-height: 1.5; color: var(--text); }
+    .indiv-footer { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--border); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; }
   </style>
 </head>
 <body>
@@ -99,7 +113,7 @@
     <header>
       <div>
         <h1>💳 Gestor Inteligente de Faturas</h1>
-        <p>Strict CSP + SRI + Anti-XSS • Offline PC & Android</p>
+        <p>Isolamento Individual por Fatura • Strict CSP • Offline PC & Android</p>
         <span id="statusSave" class="save-tag">✓ Salvamento local ativo</span>
       </div>
       <div class="header-actions">
@@ -112,7 +126,7 @@
     </header>
 
     <div class="tabs">
-      <button id="tabBtnFaturas" class="tab-btn active" data-target="abaFaturas">1. Consolidador & Plano Mensal</button>
+      <button id="tabBtnFaturas" class="tab-btn active" data-target="abaFaturas">1. Consolidador & Plano Individualizado</button>
       <button id="tabBtnSimulador" class="tab-btn" data-target="abaSimulador">2. Simulador: Parcelamento vs. Consignado</button>
     </div>
 
@@ -137,17 +151,17 @@
       </div>
 
       <div class="card">
-        <h2>Upload das Faturas (PDF Nativo, PDF Escaneado ou Foto)</h2>
+        <h2>Upload Múltiplo de Faturas (PDF Nativo, Escaneado ou Foto)</h2>
         <label class="upload-box" for="fileInput">
-          <strong>📄 Toque aqui para selecionar faturas (PDF, JPG ou PNG — máx. 25 MB)</strong><br />
-          <span class="hint-text">Processamento 100% isolado no dispositivo, bloqueado contra envio externo por Strict CSP.</span>
+          <strong>📄 Selecione uma ou várias faturas de uma vez (PDF, JPG ou PNG — máx. 25 MB cada)</strong><br />
+          <span class="hint-text">Cada arquivo é isolado individualmente com detecção anti-limite e diagnóstico próprio.</span>
           <input type="file" id="fileInput" accept="application/pdf,image/png,image/jpeg" multiple />
         </label>
         <div id="statusLeitura" class="status-text"></div>
       </div>
 
       <div class="card hidden" id="resultadoCard">
-        <h2>Diagnóstico e Alocação Recomendada</h2>
+        <h2>Quadro Consolidado & Conferência por Arquivo</h2>
         <div class="metrics">
           <div class="metric"><span>Capacidade Saudável</span><strong id="mCapacidade">R$ 0,00</strong></div>
           <div class="metric"><span>Total das Faturas</span><strong id="mTotal">R$ 0,00</strong></div>
@@ -161,7 +175,7 @@
           <table>
             <thead>
               <tr>
-                <th>Instituição</th>
+                <th>Cartão / Arquivo Origem</th>
                 <th>Vencimento</th>
                 <th>Valor Total (R$)</th>
                 <th>Mínimo (R$)</th>
@@ -177,17 +191,26 @@
         </div>
 
         <div class="actions-row">
-          <button id="btnAddCartao" class="btn">+ Adicionar Cartão</button>
+          <button id="btnAddCartao" class="btn">+ Adicionar Cartão Manual</button>
           <button id="btnExportarCSV" class="btn btn-outline">📥 Exportar CSV Seguro</button>
-          <button id="btnEnviarSimulador" class="btn btn-outline">🔄 Simular Saldo Restante</button>
+          <button id="btnEnviarSimulador" class="btn btn-outline">🔄 Simular Saldo Total Restante</button>
         </div>
+      </div>
+
+      <!-- NOVA SEÇÃO: TRATAMENTO INDIVIDUALIZADO POR FATURA -->
+      <div class="card hidden" id="cardsIndividuaisSection">
+        <h2>Plano de Ação Individualizado por Fatura (Ordem de Prioridade)</h2>
+        <p class="sub-desc">
+          Cada fatura anexada recebe uma prescrição específica de pagamento, cálculo de tempo estimado de quitação e atalho direto para simulação individual.
+        </p>
+        <div id="containerCardsIndividuais" class="grid-2"></div>
       </div>
     </div>
 
     <!-- ABA 2: SIMULADOR PARCELAMENTO VS CONSIGNADO -->
     <div id="abaSimulador" class="tab-content">
       <div class="card">
-        <h2>Comparativo: Parcelamento de Fatura vs. Crédito Consignado / Portabilidade</h2>
+        <h2 id="tituloSimulador">Comparativo: Parcelamento de Fatura vs. Crédito Consignado / Portabilidade</h2>
         <p class="sub-desc">
           Avalie se vale a pena parcelar o saldo restante direto no cartão ou quitá-lo à vista contratando uma linha de crédito mais barata.
         </p>
@@ -256,7 +279,6 @@
     </div>
   </div>
 
-  <!-- Lógica isolada em arquivo externo (app.js) para cumprir Strict CSP sem 'unsafe-inline' -->
   <script src="app.js"></script>
 </body>
 </html>
