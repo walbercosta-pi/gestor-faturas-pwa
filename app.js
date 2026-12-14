@@ -1,9 +1,11 @@
 "use strict";
 
-pdfjsLib.GlobalWorkerOptions.workerSrc =
-  "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+if (typeof pdfjsLib !== "undefined") {
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+}
 
-const STORAGE_KEY = "gestor_faturas_prod_v3";
+const STORAGE_KEY = "gestor_faturas_prod_v5";
 const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25 MB
 
 if ("serviceWorker" in navigator) {
@@ -131,6 +133,7 @@ function carregarLocal() {
       }));
       document.getElementById("resultadoCard").classList.remove("hidden");
       document.getElementById("cardsIndividuaisSection").classList.remove("hidden");
+      document.getElementById("statusLeitura").textContent = `✓ ${faturas.length} fatura(s) carregada(s).`;
       recalcular();
     }
   } catch (e) {
@@ -146,11 +149,13 @@ function limparDadosLocais() {
   document.getElementById("renda").value = 5000;
   document.getElementById("essenciais").value = 3200;
   document.getElementById("reserva").value = 300;
+  document.getElementById("simSaldo").value = "0";
+  document.getElementById("fileInput").value = "";
   document.getElementById("resultadoCard").classList.add("hidden");
   document.getElementById("cardsIndividuaisSection").classList.add("hidden");
   document.getElementById("cardComparativoIndividualSim").classList.add("hidden");
   document.getElementById("boxSeletorFaturaSim").classList.add("hidden");
-  document.getElementById("statusLeitura").textContent = "";
+  document.getElementById("statusLeitura").textContent = "Dados limpos. Selecione novas faturas acima.";
   document.getElementById("statusSave").textContent = "✓ Dados limpos";
 }
 
@@ -161,8 +166,22 @@ function abrirAba(idAba) {
   });
   const alvo = document.getElementById(idAba);
   if (alvo) alvo.classList.add("active");
+
   if (idAba === "abaSimulador") {
     atualizarSeletorSimulador();
+    if (!faturas.length) {
+      document.getElementById("simSaldo").value = "0";
+      document.getElementById("tituloSimulador").textContent =
+        "Comparativo: Parcelamento de Fatura vs. Crédito Consignado / Portabilidade";
+    } else {
+      const select = document.getElementById("selectFaturaSim");
+      const escolhida = faturas.find((f) => f.id === select.value) || faturas[0];
+      const restante = obterSaldoRestanteFatura(escolhida);
+      const valBase = restante > 0 ? restante : escolhida.total;
+      document.getElementById("simSaldo").value = valBase.toFixed(2);
+      document.getElementById("tituloSimulador").textContent =
+        `Detalhamento Individual: ${escolhida.instituicao} (${escolhida.arquivoOrigem})`;
+    }
     simularCredito();
   }
 }
@@ -194,6 +213,7 @@ function identificarBanco(texto, nomeArquivo) {
 }
 
 async function executarOCRImagem(imagemFonte, statusEl, rotulo) {
+  if (typeof Tesseract === "undefined") return "";
   statusEl.textContent = `Executando OCR individual em "${sanitizarTexto(rotulo, 32)}"...`;
   const worker = await Tesseract.createWorker("por");
   try {
@@ -207,6 +227,10 @@ async function executarOCRImagem(imagemFonte, statusEl, rotulo) {
 async function extrairTextoArquivo(file, statusEl) {
   if (file.type.startsWith("image/")) {
     return await executarOCRImagem(file, statusEl, file.name);
+  }
+
+  if (typeof pdfjsLib === "undefined") {
+    throw new Error("Biblioteca PDF.js indisponível offline.");
   }
 
   const buffer = await file.arrayBuffer();
@@ -332,10 +356,20 @@ function analisarTextoFatura(texto, nomeArquivo) {
   };
 }
 
-async function processarArquivos(event) {
-  const files = Array.from(event.target.files || []);
-  if (!files.length) return;
+async function processarListaArquivos(files) {
   const status = document.getElementById("statusLeitura");
+  if (!files || !files.length) {
+    if (faturas.length > 0) {
+      document.getElementById("resultadoCard").classList.remove("hidden");
+      document.getElementById("cardsIndividuaisSection").classList.remove("hidden");
+      recalcular();
+      status.textContent = `✓ Plano atualizado para ${faturas.length} fatura(s).`;
+    } else {
+      status.textContent = "Selecione primeiro os arquivos PDF/Imagem na caixa azul acima.";
+    }
+    return;
+  }
+
   let processados = 0;
 
   for (let idx = 0; idx < files.length; idx++) {
@@ -354,15 +388,19 @@ async function processarArquivos(event) {
       document.getElementById("cardsIndividuaisSection").classList.remove("hidden");
       recalcular();
     } catch (err) {
-      status.textContent = `Erro ao ler "${sanitizarTexto(file.name, 25)}" (verifique se o PDF possui senha).`;
+      status.textContent = `Erro ao ler "${sanitizarTexto(file.name, 25)}" (verifique se o PDF possui senha ou conexão inicial com PDF.js).`;
     }
   }
 
   if (processados > 0) {
-    status.textContent = `✓ ${processados} fatura(s) processada(s) e isolada(s) individualmente.`;
+    status.textContent = `✓ ${processados} fatura(s) processada(s) e isolada(s) individualmente. Role abaixo para ver o plano e os botões de simulação.`;
     atualizarSeletorSimulador(faturas[0].id);
   }
-  event.target.value = "";
+}
+
+async function processarArquivos(event) {
+  const files = Array.from(event.target.files || []);
+  await processarListaArquivos(files);
 }
 
 function adicionarLinhaManual() {
@@ -378,6 +416,7 @@ function adicionarLinhaManual() {
   faturas.push(nova);
   document.getElementById("resultadoCard").classList.remove("hidden");
   document.getElementById("cardsIndividuaisSection").classList.remove("hidden");
+  document.getElementById("statusLeitura").textContent = `✓ ${faturas.length} fatura(s) na lista.`;
   recalcular();
 }
 
@@ -389,6 +428,7 @@ function removerLinhaPorId(id) {
     document.getElementById("cardsIndividuaisSection").classList.add("hidden");
     document.getElementById("cardComparativoIndividualSim").classList.add("hidden");
     document.getElementById("boxSeletorFaturaSim").classList.add("hidden");
+    document.getElementById("statusLeitura").textContent = "Nenhuma fatura na lista.";
   } else {
     recalcular();
   }
@@ -876,9 +916,27 @@ window.addEventListener("DOMContentLoaded", () => {
     document.getElementById(id).addEventListener("input", recalcular);
   });
 
-  document.getElementById("fileInput").addEventListener("change", processarArquivos);
+  const fileInput = document.getElementById("fileInput");
+  fileInput.addEventListener("change", processarArquivos);
+
+  document.getElementById("btnProcessarAgora").addEventListener("click", async () => {
+    const files = Array.from(fileInput.files || []);
+    await processarListaArquivos(files);
+  });
+
+  document.getElementById("btnAddCartaoTopo").addEventListener("click", adicionarLinhaManual);
   document.getElementById("btnAddCartao").addEventListener("click", adicionarLinhaManual);
   document.getElementById("btnExportarCSV").addEventListener("click", exportarCSV);
+
+  const irSim = () => {
+    if (!faturas.length) {
+      document.getElementById("statusLeitura").textContent = "Carregue ou adicione pelo menos uma fatura antes de simular.";
+      return;
+    }
+    abrirSimuladorIndividual(faturas[0]);
+  };
+  document.getElementById("btnIrSimuladorTopo").addEventListener("click", irSim);
+  document.getElementById("btnEnviarSimulador").addEventListener("click", irSim);
 
   document.getElementById("selectFaturaSim").addEventListener("change", (e) => {
     const escolhida = faturas.find((f) => f.id === e.target.value);
