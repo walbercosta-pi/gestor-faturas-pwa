@@ -1,4 +1,4 @@
-const CACHE_NAME = "gestor-faturas-prod-v2";
+const CACHE_NAME = "gestor-faturas-prod-v5";
 const ASSETS = [
   "./",
   "./index.html",
